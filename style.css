@@ -116,3 +116,8 @@ dialog{max-height:calc(100dvh - 24px);overflow:auto}
   .income-button{margin-top:auto}
   .stat-card:not(.balance) small{margin-bottom:10px}
 }
+
+/* Transaction date and real recorded time share one column, even on phones. */
+.transaction-date{white-space:nowrap}
+.transaction-time{display:block;color:var(--muted);font-size:12px;font-weight:500;line-height:1.4;margin-top:3px;white-space:nowrap}
+@media(max-width:850px){.transactions tbody td.transaction-date{text-align:right;white-space:nowrap}.transaction-time{font-size:12px}}

@@ -12,6 +12,17 @@ const $ = id => document.getElementById(id);
 const money = n => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(n);
 const localDate = date => date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
 const currentMonth = localDate(new Date()).slice(0, 7);
+// Record the actual save time independently of the user-selected transaction date.
+function recordedTimestamp(transaction) {
+  const timestamp = transaction.createdAt ? Date.parse(transaction.createdAt) : NaN;
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+function transactionTime(transaction) {
+  const timestamp = recordedTimestamp(transaction);
+  return timestamp === null ? '—' : new Date(timestamp).toLocaleTimeString('en-IN', {
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+  });
+}
 const monthName = month => new Date(month + '-01T00:00:00').toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
 const makeId = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2);
 let editingId = null;
@@ -93,7 +104,7 @@ function getFilteredTransactions() {
   const type = $('typeFilter').value;
   return transactions.filter(t => (month === 'all' || t.date.startsWith(month)) &&
     (category === 'all' || category === t.category) && (type === 'all' || type === t.type))
-    .sort((a, b) => b.date.localeCompare(a.date));
+    .sort((a, b) => b.date.localeCompare(a.date) || (recordedTimestamp(b) ?? -Infinity) - (recordedTimestamp(a) ?? -Infinity));
 }
 function calculateTotals(items) {
   // Sum in paise to avoid floating-point rounding errors.
@@ -145,7 +156,18 @@ function renderTable(items) {
     name.append(icon, document.createTextNode(t.description));
     nameCell.append(name);
     cell(row, t.category);
-    cell(row, new Date(t.date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }));
+    const dateCell = cell(row, new Date(t.date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }), 'transaction-date');
+    const timeLabel = document.createElement(recordedTimestamp(t) === null ? 'span' : 'time');
+    timeLabel.className = 'transaction-time';
+    timeLabel.textContent = transactionTime(t);
+    if (recordedTimestamp(t) !== null) {
+      timeLabel.dateTime = t.createdAt;
+      timeLabel.title = 'Recorded: ' + new Date(t.createdAt).toLocaleString('en-IN');
+    } else {
+      timeLabel.title = 'Time was not recorded for this older transaction';
+      timeLabel.setAttribute('aria-label', 'Time not recorded');
+    }
+    dateCell.append(timeLabel);
     const typeCell = cell(row, '');
     const pill = document.createElement('span');
     pill.className = 'type-pill ' + (t.type === 'income' && t.amount < 0 ? 'expense' : t.type);
@@ -288,8 +310,10 @@ function handleSubmit(event) {
       return;
     }
   }
+  const existing = editingId ? transactions.find(t => t.id === editingId) : null;
   const entry = {
     id: editingId || makeId(),
+    createdAt: existing ? existing.createdAt || null : new Date().toISOString(),
     description,
     amount: removing ? -amount : amount,
     date: $('date').value,
@@ -324,8 +348,8 @@ function csvCell(value) {
   return '"' + text.replaceAll('"', '""') + '"';
 }
 function exportCsv() {
-  const rows = [['Description', 'Amount (INR)', 'Type', 'Category', 'Date'],
-    ...getFilteredTransactions().map(t => [t.description, t.amount, t.amount < 0 && t.type === 'income' ? 'income adjustment' : t.type, t.category, t.date])];
+  const rows = [['Description', 'Amount (INR)', 'Type', 'Category', 'Date', 'Recorded time (local)', 'Recorded at (ISO)'],
+    ...getFilteredTransactions().map(t => [t.description, t.amount, t.amount < 0 && t.type === 'income' ? 'income adjustment' : t.type, t.category, t.date, recordedTimestamp(t) === null ? '' : transactionTime(t), recordedTimestamp(t) === null ? '' : t.createdAt])];
   const csv = rows.map(row => row.map(csvCell).join(',')).join('\r\n');
   const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
